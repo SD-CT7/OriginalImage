@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<title>CTGP-7 Custom Tracks Collection</title>
+<style>
+    /* 全体設定 */
+    body { margin:0; padding:0; font-family:'Segoe UI',sans-serif; color:#fff; background:#1a1a1a; min-height:100vh; }
+    .container { max-width:1400px; margin:0 auto; padding-bottom:50px; }
+    
+    /* ヘッダー */
+    #header {
+        position:sticky; top:0; z-index:9999;
+        background:rgba(30,30,30,0.95); border-bottom:1px solid #444;
+        padding:10px 20px; display:flex; justify-content:space-between; align-items:center;
+        backdrop-filter:blur(5px); box-shadow:0 4px 10px rgba(0,0,0,0.5);
+    }
+    h1 { margin:0; font-size:1.2rem; letter-spacing:1px; }
+
+    /* 保存ボタン */
+    #zip-btn {
+        background:transparent; border:1px solid #666; color:#ccc;
+        padding:6px 16px; border-radius:20px; cursor:pointer; font-size:0.9rem;
+        transition:0.3s; display:flex; align-items:center; gap:8px; font-weight:bold;
+    }
+    #zip-btn:hover { background:#e60012; border-color:#e60012; color:#fff; }
+    #zip-btn:disabled { opacity:0.5; cursor:wait; }
+
+    /* レイアウト */
+    .content-area { padding:20px; }
+    .cup-row {
+        display:flex; align-items:center; background:rgba(255,255,255,0.05);
+        border:1px solid rgba(255,255,255,0.1); border-radius:8px; margin-bottom:15px; padding:10px;
+        position:relative; z-index:1;
+    }
+    .cup-row:hover { z-index:500; border-color:#666; }
+
+    /* カップ画像エリア */
+    .cup-info { width:80px; text-align:center; margin-right:15px; border-right:1px solid rgba(255,255,255,0.2); flex-shrink:0; }
+    .cup-img { width:60px; height:60px; object-fit:contain; display:block; margin:0 auto; }
+    .cup-num { font-size:0.9rem; color:#aaa; margin-top:5px; }
+
+    /* グリッド表示 */
+    .tracks-container { flex:1; display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; }
+    
+    .course-card {
+        background:rgba(0,0,0,0.3); border-radius:6px; padding:5px;
+        text-align:center; position:relative; border:1px solid transparent;
+        cursor:pointer; transition:border-color 0.2s;
+    }
+    .course-card:hover { border-color:#aaa; background:rgba(60,60,60,0.8); z-index:600; }
+    .course-card:hover .course-img { transform:scale(1.4); box-shadow:0 15px 30px rgba(0,0,0,0.9); z-index:601; border-radius:4px; }
+    
+    .course-img {
+        width:100%; aspect-ratio:35/24; object-fit:cover; background:#000;
+        border-radius:3px; display:block; transition:transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        position:relative;
+    }
+    .course-name { font-size:0.75rem; margin-top:5px; color:#ddd; min-height:2.5em; display:flex; align-items:center; justify-content:center; word-break:break-all; line-height:1.2; }
+    
+    /* ラベル */
+    .folder-label {
+        position:absolute; top:8px; left:8px; font-size:0.6rem;
+        z-index:10; color:#fff; background:rgba(0,0,0,0.8); padding:2px 6px; border-radius:4px; pointer-events:none;
+        transition:opacity 0.2s;
+    }
+    .course-card:hover .folder-label { opacity:0; }
+    .folder-ORIGINAL { border-left:3px solid #4facfe; }
+    .folder-CT { border-left:3px solid #ff9a9e; }
+    .folder-Retro { border-left:3px solid #8fd3f4; }
+
+    /* モーダル */
+    #modal { display:none; position:fixed; z-index:10000; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.9); backdrop-filter:blur(5px); animation:fadeIn 0.2s; }
+    @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+    
+    #modal-content-wrapper {
+        position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+        width:90%; max-width:800px; text-align:center;
+        cursor: auto;
+    }
+    #modal-img {
+        max-width:100%; max-height:70vh; border:2px solid #555; box-shadow:0 0 50px rgba(0,0,0,0.8); border-radius:8px;
+    }
+    #modal-caption {
+        font-size:1.5rem; color:#fff; margin-top:15px; font-weight:bold; letter-spacing:1px;
+        text-shadow:0 2px 5px rgba(0,0,0,1);
+        user-select: text;
+        cursor: text;
+    }
+    .close-btn { position:absolute; top:20px; right:30px; font-size:40px; color:#fff; cursor:pointer; z-index:10001; }
+
+    /* プログレスバー */
+    #progress-overlay {
+        position:fixed; top:50%; left:50%; transform:translate(-50%, -50%);
+        background:#222; padding:30px; border-radius:10px; border:1px solid #555;
+        z-index:20000; text-align:center; display:none; width:300px; box-shadow:0 20px 50px rgba(0,0,0,0.8);
+    }
+    #p-text { margin-bottom:10px; font-weight:bold; }
+    #p-bar-bg { width:100%; height:6px; background:#444; border-radius:3px; overflow:hidden; }
+    #p-bar-fill { width:0%; height:100%; background:#e60012; transition:width 0.1s; }
+
+    @media (max-width: 600px) {
+        .content-area { padding:12px; }
+        .cup-info { width:48px; margin-right:10px; }
+        .cup-img { width:42px; height:42px; }
+        .tracks-container { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+        .course-card { min-width:0; padding:4px; }
+        .course-name { font-size:0.8rem; word-break:normal; overflow-wrap:anywhere; }
+    }
+
+</style>
+</head>
+<body>
+
+<div id="modal" onclick="closeModal()">
+    <span class="close-btn" onclick="closeModal()">&times;</span>
+    <div id="modal-content-wrapper" onclick="event.stopPropagation()">
+        <img id="modal-img">
+        <div id="modal-caption"></div>
+    </div>
+</div>
+
+<div id="progress-overlay">
+    <div id="p-text">Preparing...</div>
+    <div id="p-bar-bg"><div id="p-bar-fill"></div></div>
+</div>
+
+<div class="container">
+    <div id="header">
+        <h1>CTGP-7 Custom Tracks</h1>
+        <button id="zip-btn" onclick="downloadZip()">
+            <span>⬇ Download as zip</span>
+        </button>
+    </div>
+    <div class="content-area" id="app-root"></div>
+</div>
+
+<script>
+    const list = ["Toad_Circuit","Daisy_Hills","Cheep_Cheep_Lagoon","Shy_Guy_Bazaar","Wuhu_Loop","Mario_Circuit","Music_Park","Rock_Rock_Mountain","Piranha_Plant_Slide","Wario_Shipyard","Neo_Bowser_City","Maka_Wuhu","DK_Jungle","Rosalina's_Ice_World","Bowser's_Castle","Rainbow_Road","N64_Luigi_Raceway","GBA_Bowser_Castle_1","Wii_Mushroom_Gorge","DS_Luigi's_Mansion","N64_Koopa_Troopa_Beach","SNES_Mario_Circuit_2","Wii_Coconut_Mall","DS_Waluigi_Pinball","N64_Kalimari_Desert","DS_DK_Pass","GCN_Daisy_Cruiser","Wii_Maple_Treeway","Wii_Koopa_Cape","GCN_Dino_Dino_Jungle","DS_Airship_Fortress","SNES_Rainbow_Road","Concord_Town","N64_Mario_Raceway","Galvarny_Falls","GBA_Sky_Garden","Autumn_Forest","GBA_Riverside_Park","RMX_Mario_Circuit_1","GBA_Bowser_Castle_3","N64_Frappe_Snowland","N64_Moo_Moo_Farm","DS_Delfino_Square","GCN_Mario_Circuit","Banshee_Boardwalk_2","Elemental_Cave","SNES_Ghost_Valley_2","DS_Cheep_Cheep_Beach","DS_Tick_Tock_Clock","GCN_Mushroom_Bridge","DS_Desert_Hills","Castle_of_Time","DS_Yoshi_Falls","N64_Choco_Mountain","DS_Shroom_Ridge","CTR_Crash_Cove","CTR_Cortex_Castle","Revo_Circuit","SNES_Choco_Island_2","Star_Slope","Sandcastle_Park","Jungle_Ruins","GCN_Luigi_Circuit","Volcano_Beach_Ruins","GCN_Yoshi_Circuit","GBA_Peach_Circuit","Metro_Madness","GBA_Luigi_Circuit","SMO_RC_Challenge","GBA_Bowser_Castle_4","RMX_Donut_Plains_1","Secret_Slide","DS_Wario_Stadium","Ermii_Circuit","GCN_Baby_Park","GCN_Bowser_Castle","SNES_Mario_Circuit_3","Big_Blue","GBA_Shy_Guy_Beach","Bingo_Party","Stargaze_Summit","Sunset_Raceway","GBA_Broken_Pier","Glacier_Mine","Flowerbed_Fortress","Seaside_Palace","DKR_Star_City","Mushroom_Mountain","N64_Sherbet_Land","Block_Island","DS_Bowser_Castle","DKR_Jungle_Falls","Retro_Raceway","Frozen_Grotto","GBA_Lakeside_Park","Dragon_Burial_Grounds","Warp_Pipe_Island","Neo_Metropolis","Frosty_Heights","Gnasty_Gnorc's_Lair","RMX_Vanilla_Lake_1","Cliffside_Circuit","Interstellar_Laboratory","Dark_Matter_Fortress","SNES_Donut_Plains_2","Soaring_Skyway","N64_Bowser_Castle","Wii_DK_Summit","Painted_Swamp_Raceway","Roulette_Road","Orbital_Outpost","DS_Rainbow_Road","Coral_Cape","Wii_Wario's_Gold_Mine","DS_Peach_Gardens","Breezechill_Citadel","Dark_Sanctuary","Hell_Pyramid","GCN_Mushroom_City","Dark_Star_Castle","Doge_Desert","N64_Banshee_Boardwalk","N64_DK's_Jungle_Parkway","Miku's_Birthday_Spectacular_2","N64_Rainbow_Road","GBA_Rainbow_Road","RMX_Rainbow_Road_1","Rainbow_Road_Deluxe","SNES_Mario_Circuit_1","Archipelago_Avenue","DS_Mario_Circuit","Melody_Sanctum","SNES_Donut_Plains_1","Evergreen_Crossing","Dokan_Course","Space_Road","1-1","1-2","1-3","1-4","2-1","2-2","2-3","2-4","3-1","3-2","3-3","3-4","4-1","4-2","4-3","4-4"]; 
+    const NO_IMG = 'no_image.png';
+    const IMAGE_FILES = {
+        "Toad_Circuit": "toad_circuit.png",
+        "Daisy_Hills": "daisy_hills.png",
+        "Cheep_Cheep_Lagoon": "cheep_cheep_lagoon.png",
+        "Shy_Guy_Bazaar": "shy_guy_bazaar.png",
+        "Wuhu_Loop": "wuhu_loop.png",
+        "Mario_Circuit": "mario_circuit.png",
+        "Music_Park": "music_park.png",
+        "Rock_Rock_Mountain": "rock_rock_mountain.png",
+        "Piranha_Plant_Slide": "piranha_plant_slide.png",
+        "Wario_Shipyard": "wario_shipyard.png",
+        "Neo_Bowser_City": "neo_bowser_city.png",
+        "Maka_Wuhu": "maka_wuhu.png",
+        "DK_Jungle": "dk_jungle.png",
+        "Rosalina's_Ice_World": "rosalina's_ice_world.png",
+        "Bowser's_Castle": "bowser's_castle.png",
+        "Rainbow_Road": "rainbow_road.png",
+        "N64_Luigi_Raceway": "n64_luigi_raceway.png",
+        "GBA_Bowser_Castle_1": "gba_bowser_castle_1.png",
+        "Wii_Mushroom_Gorge": "wii_mushroom_gorge.png",
+        "DS_Luigi's_Mansion": "ds_luigi's_mansion.png",
+        "N64_Koopa_Troopa_Beach": "n64_koopa_troopa_beach.png",
+        "SNES_Mario_Circuit_2": "snes_mario_circuit_2.png",
+        "Wii_Coconut_Mall": "wii_coconut_mall.png",
+        "DS_Waluigi_Pinball": "ds_waluigi_pinball.png",
+        "N64_Kalimari_Desert": "n64_kalimari_desert.png",
+        "DS_DK_Pass": "ds_dk_pass.png",
+        "GCN_Daisy_Cruiser": "gcn_daisy_cruiser.png",
+        "Wii_Maple_Treeway": "wii_maple_treeway.png",
+        "Wii_Koopa_Cape": "wii_koopa_cape.png",
+        "GCN_Dino_Dino_Jungle": "gcn_dino_dino_jungle.png",
+        "DS_Airship_Fortress": "ds_airship_fortress.png",
+        "SNES_Rainbow_Road": "snes_rainbow_road.png",
+        "Concord_Town": "033_concord_town.webp",
+        "N64_Mario_Raceway": "034_n64_mario_raceway.webp",
+        "Galvarny_Falls": "035_galvarny_falls.webp",
+        "GBA_Sky_Garden": "036_gba_sky_garden.webp",
+        "Autumn_Forest": "037_autumn_forest.webp",
+        "GBA_Riverside_Park": "038_gba_riverside_park.webp",
+        "RMX_Mario_Circuit_1": "039_rmx_mario_circuit_1.webp",
+        "GBA_Bowser_Castle_3": "040_gba_bowser_castle_3.webp",
+        "N64_Frappe_Snowland": "041_n64_frappe_snowland.webp",
+        "N64_Moo_Moo_Farm": "042_n64_moo_moo_farm.webp",
+        "DS_Delfino_Square": "043_ds_delfino_square.webp",
+        "GCN_Mario_Circuit": "044_gcn_mario_circuit.webp",
+        "Banshee_Boardwalk_2": "045_banshee_boardwalk_2.webp",
+        "Elemental_Cave": "046_elemental_cave.webp",
+        "SNES_Ghost_Valley_2": "047_snes_ghost_valley_2.webp",
+        "DS_Cheep_Cheep_Beach": "048_ds_cheep_cheep_beach.webp",
+        "DS_Tick_Tock_Clock": "049_ds_tick_tock_clock.webp",
+        "GCN_Mushroom_Bridge": "050_gcn_mushroom_bridge.webp",
+        "DS_Desert_Hills": "051_ds_desert_hills.webp",
+        "Castle_of_Time": "052_castle_of_time.webp",
+        "DS_Yoshi_Falls": "053_ds_yoshi_falls.webp",
+        "N64_Choco_Mountain": "054_n64_choco_mountain.webp",
+        "DS_Shroom_Ridge": "055_ds_shroom_ridge.webp",
+        "CTR_Crash_Cove": "056_ctr_crash_cove.webp",
+        "CTR_Cortex_Castle": "057_ctr_cortex_castle.webp",
+        "Revo_Circuit": "058_revo_circuit.webp",
+        "SNES_Choco_Island_2": "059_snes_choco_island_2.webp",
+        "Star_Slope": "060_star_slope.webp",
+        "Sandcastle_Park": "061_sandcastle_park.webp",
+        "Jungle_Ruins": "062_jungle_ruins.webp",
+        "GCN_Luigi_Circuit": "063_gcn_luigi_circuit.webp",
+        "Volcano_Beach_Ruins": "064_volcano_beach_ruins.webp",
+        "GCN_Yoshi_Circuit": "065_gcn_yoshi_circuit.webp",
+        "GBA_Peach_Circuit": "066_gba_peach_circuit.webp",
+        "Metro_Madness": "067_metro_madness.webp",
+        "GBA_Luigi_Circuit": "068_gba_luigi_circuit.webp",
+        "SMO_RC_Challenge": "069_smo_rc_challenge.webp",
+        "GBA_Bowser_Castle_4": "070_gba_bowser_castle_4.webp",
+        "RMX_Donut_Plains_1": "071_rmx_donut_plains_1.webp",
+        "Secret_Slide": "072_secret_slide.webp",
+        "DS_Wario_Stadium": "073_ds_wario_stadium.webp",
+        "Ermii_Circuit": "074_ermii_circuit.webp",
+        "GCN_Baby_Park": "075_gcn_baby_park.webp",
+        "GCN_Bowser_Castle": "076_gcn_bowser_castle.webp",
+        "SNES_Mario_Circuit_3": "077_snes_mario_circuit_3.webp",
+        "Big_Blue": "078_big_blue.webp",
+        "GBA_Shy_Guy_Beach": "079_gba_shy_guy_beach.webp",
+        "Bingo_Party": "080_bingo_party.webp",
+        "Stargaze_Summit": "081_stargaze_summit.webp",
+        "Sunset_Raceway": "082_sunset_raceway.webp",
+        "GBA_Broken_Pier": "083_gba_broken_pier.webp",
+        "Glacier_Mine": "084_glacier_mine.webp",
+        "Flowerbed_Fortress": "085_flowerbed_fortress.webp",
+        "Seaside_Palace": "086_seaside_palace.webp",
+        "DKR_Star_City": "087_dkr_star_city.webp",
+        "Mushroom_Mountain": "088_mushroom_mountain.webp",
+        "N64_Sherbet_Land": "089_n64_sherbet_land.webp",
+        "Block_Island": "090_block_island.webp",
+        "DS_Bowser_Castle": "091_ds_bowser_castle.webp",
+        "DKR_Jungle_Falls": "092_dkr_jungle_falls.webp",
+        "Retro_Raceway": "093_retro_raceway.webp",
+        "Frozen_Grotto": "094_frozen_grotto.webp",
+        "GBA_Lakeside_Park": "095_gba_lakeside_park.webp",
+        "Dragon_Burial_Grounds": "096_dragon_burial_grounds.webp",
+        "Warp_Pipe_Island": "097_warp_pipe_island.webp",
+        "Neo_Metropolis": "098_neo_metropolis.webp",
+        "Frosty_Heights": "099_frosty_heights.webp",
+        "Gnasty_Gnorc's_Lair": "100_gnasty_gnorc's_lair.webp",
+        "RMX_Vanilla_Lake_1": "101_rmx_vanilla_lake_1.webp",
+        "Cliffside_Circuit": "102_cliffside_circuit.webp",
+        "Interstellar_Laboratory": "103_interstellar_laboratory.webp",
+        "Dark_Matter_Fortress": "104_dark_matter_fortress.webp",
+        "SNES_Donut_Plains_2": "105_snes_donut_plains_2.webp",
+        "Soaring_Skyway": "106_soaring_skyway.webp",
+        "N64_Bowser_Castle": "107_n64_bowser_castle.webp",
+        "Wii_DK_Summit": "108_wii_dk_summit.webp",
+        "Painted_Swamp_Raceway": "109_painted_swamp_raceway.webp",
+        "Roulette_Road": "110_roulette_road.webp",
+        "Orbital_Outpost": "111_orbital_outpost.webp",
+        "DS_Rainbow_Road": "112_ds_rainbow_road.webp",
+        "Coral_Cape": "113_coral_cape.webp",
+        "Wii_Wario's_Gold_Mine": "114_wii_wario's_gold_mine.webp",
+        "DS_Peach_Gardens": "115_ds_peach_gardens.webp",
+        "Breezechill_Citadel": "116_breezechill_citadel.webp",
+        "Dark_Sanctuary": "117_dark_sanctuary.webp",
+        "Hell_Pyramid": "118_hell_pyramid.webp",
+        "GCN_Mushroom_City": "119_gcn_mushroom_city.webp",
+        "Dark_Star_Castle": "120_dark_star_castle.webp",
+        "Doge_Desert": "121_doge_desert.webp",
+        "N64_Banshee_Boardwalk": "122_n64_banshee_boardwalk.webp",
+        "N64_DK's_Jungle_Parkway": "123_n64_dk's_jungle_parkway.webp",
+        "Miku's_Birthday_Spectacular_2": "124_miku's_birthday_spectacular_2.webp",
+        "N64_Rainbow_Road": "125_n64_rainbow_road.webp",
+        "GBA_Rainbow_Road": "126_gba_rainbow_road.webp",
+        "RMX_Rainbow_Road_1": "127_rmx_rainbow_road_1.webp",
+        "Rainbow_Road_Deluxe": "128_rainbow_road_deluxe.webp",
+        "SNES_Mario_Circuit_1": "129_snes_mario_circuit_1.webp",
+        "Archipelago_Avenue": "130_archipelago_avenue.webp",
+        "DS_Mario_Circuit": "131_ds_mario_circuit.webp",
+        "Melody_Sanctum": "132_melody_sanctum.webp",
+        "SNES_Donut_Plains_1": "133_snes_donut_plains_1.webp",
+        "Evergreen_Crossing": "134_evergreen_crossing.webp",
+        "Dokan_Course": "135_dokan_course.webp",
+        "Space_Road": "136_space_road.webp",
+        "1-1": "1-1.webp",
+        "1-2": "1-2.webp",
+        "1-3": "1-3.webp",
+        "1-4": "1-4.webp",
+        "2-1": "2-1.webp",
+        "2-2": "2-2.webp",
+        "2-3": "2-3.webp",
+        "2-4": "2-4.webp",
+        "3-1": "3-1.webp",
+        "3-2": "3-2.webp",
+        "3-3": "3-3.webp",
+        "3-4": "3-4.webp",
+        "4-1": "4-1.webp",
+        "4-2": "4-2.webp",
+        "4-3": "4-3.webp",
+        "4-4": "4-4.webp"
+};
+ 
+    const ORIG = new Set(["Toad_Circuit","Daisy_Hills","Cheep_Cheep_Lagoon","Shy_Guy_Bazaar","Wuhu_Loop","Mario_Circuit","Music_Park","Rock_Rock_Mountain","Piranha_Plant_Slide","Wario_Shipyard","Neo_Bowser_City","Maka_Wuhu","DK_Jungle","Rosalina's_Ice_World","Bowser's_Castle","Rainbow_Road"]);
+    const MAP = {"SNES":"SNES","GBA":"GBA","N64":"N64","GCN":"GCN","DS":"DS","Wii":"Wii","RMX":"RMX","CTR":"CTR","SMO":"SMO","DKR":"DKR"};
+
+    function openModal(src, name) {
+        document.getElementById('modal').style.display = "block";
+        document.getElementById('modal-img').src = src;
+        document.getElementById('modal-caption').textContent = name;
+    }
+    function closeModal() {
+        document.getElementById('modal').style.display = "none";
+        document.getElementById('modal-img').src = "";
+    }
+
+    async function downloadZip() {
+        if(!window.JSZip) { alert("JSZip load failed"); return; }
+        const btn = document.getElementById('zip-btn');
+        const overlay = document.getElementById('progress-overlay');
+        const pText = document.getElementById('p-text');
+        const pFill = document.getElementById('p-bar-fill');
+        
+        btn.disabled = true; overlay.style.display = 'block';
+        
+        const zip = new JSZip();
+        const folder = zip.folder("CTGP-7_Sorted_Images");
+        let count = 0; let success = 0;
+
+        for (let i = 0; i < list.length; i++) {
+            const name = list[i];
+            const url = IMAGE_FILES[name];
+            const num = String(i + 1).padStart(3, '0');
+            const ext = url ? url.substring(url.lastIndexOf('.')) : '.png';
+            const fileName = `${num}_${name}${ext}`;
+
+            try {
+                const res = await fetch(url);
+                if(res.ok) {
+                    const blob = await res.blob();
+                    folder.file(fileName, blob);
+                    success++;
+                }
+            } catch(e) {}
+            
+            count++;
+            pText.textContent = `Download: ${count} / ${list.length}`;
+            pFill.style.width = Math.floor((count/list.length)*100) + "%";
+        }
+
+        pText.textContent = "Compressing...";
+        const content = await zip.generateAsync({type:"blob"});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(content);
+        a.download = "CTGP-7_Sorted.zip";
+        a.click();
+
+        overlay.style.display = 'none'; btn.disabled = false;
+        alert(`Complete! (${success} images)`);
+    }
+
+    const root = document.getElementById('app-root');
+    let i = 0;
+
+    function render() {
+        const limit = Math.min(i + 4, list.length);
+        if (i >= list.length) return;
+        
+        const chunk = list.slice(i, limit);
+        const cupIdx = Math.floor(i/4) + 1;
+        
+        const row = document.createElement('div'); row.className = 'cup-row';
+        
+        row.innerHTML = `<div class="cup-info">
+            <img src="items/${cupIdx}.png" class="cup-img" loading="lazy">
+            <div class="cup-num">${cupIdx}</div>
+        </div>`;
+        
+        const box = document.createElement('div'); box.className = 'tracks-container';
+
+        chunk.forEach(name => {
+            const card = document.createElement('div'); card.className = 'course-card';
+            
+            let label='CT', type='CT', pre=name.split('_')[0];
+            if(MAP[pre]){ label=pre; type='Retro'; }
+            else if(ORIG.has(name)){ label='ORIGINAL'; type='ORIGINAL'; }
+
+            const src = IMAGE_FILES[name] || NO_IMG;
+            
+            card.onclick = () => openModal(src, name);
+
+            const img = new Image();
+            img.className = 'course-img';
+            img.loading = 'lazy';
+            img.src = src;
+            img.onerror = function() { this.onerror = null; this.src = NO_IMG; card.style.borderColor = '#555'; };
+            
+            card.innerHTML = `<div class="folder-label folder-${type}">${label}</div>`;
+            card.appendChild(img);
+            card.insertAdjacentHTML('beforeend', `<div class="course-name">${name}</div>`);
+            box.appendChild(card);
+        });
+
+        row.appendChild(box);
+        root.appendChild(row);
+        i+=4;
+        requestAnimationFrame(render);
+    }
+    render();
+
+</script>
+</body>
+</html>
